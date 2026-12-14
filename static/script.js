@@ -127,17 +127,48 @@ const SKOR_STOPWORDS = new Set(
   (
     "i you he she it we they me him her us them my your his its our their " +
     "am is are was were be been do does did have has had will would can could " +
-    "a an the and or but if then to of in on at for with please " +
+    "a an the and or but if then to of in on at for with please about very really just also " +
     "saya aku kamu dia kami kita mereka yang dan atau di ke dari untuk " +
     "dengan adalah ini itu"
   ).split(" ")
 );
 let penilaianSesi = { jumlahDinilai: 0, totalNilai: 0 };
 
+// Samakan kata majemuk yang kadang ditulis terpisah, kadang digabung.
+const SKOR_KATA_MAJEMUK = [
+  [/\bcyber security\b/g, "cybersecurity"],
+  [/\bweb site\b/g, "website"],
+  [/\bon line\b/g, "online"],
+  [/\bhome work\b/g, "homework"],
+  [/\bice cream\b/g, "icecream"],
+];
+
+// Stemming sederhana: samakan kata yang cuma beda bentuk,
+// misalnya learned/learning -> learn, studies -> study.
+function stemSkor(kata) {
+  let hasil = kata.replace(/'s$/, "");
+  if (hasil.length > 4 && hasil.endsWith("ies")) hasil = `${hasil.slice(0, -3)}y`;
+  else if (hasil.length > 5 && hasil.endsWith("ing")) {
+    hasil = hasil.slice(0, -3);
+    if (/(.)\1$/.test(hasil)) hasil = hasil.slice(0, -1);
+  } else if (hasil.length > 4 && hasil.endsWith("ed")) {
+    hasil = hasil.slice(0, -2);
+    if (/(.)\1$/.test(hasil) && !hasil.endsWith("ss")) hasil = hasil.slice(0, -1);
+  } else if (hasil.length > 3 && hasil.endsWith("es")) hasil = hasil.slice(0, -2);
+  else if (hasil.length > 3 && hasil.endsWith("s") && !hasil.endsWith("ss")) {
+    hasil = hasil.slice(0, -1);
+  }
+  return hasil;
+}
+
 function tokenisasiSkor(teks) {
-  return (String(teks || "").toLowerCase().match(/[a-z']+/g) || []).filter(
-    (kata) => !SKOR_STOPWORDS.has(kata)
-  );
+  let bersih = String(teks || "").toLowerCase();
+  for (const [pola, pengganti] of SKOR_KATA_MAJEMUK) {
+    bersih = bersih.replace(pola, pengganti);
+  }
+  return (bersih.match(/[a-z']+/g) || [])
+    .filter((kata) => !SKOR_STOPWORDS.has(kata))
+    .map(stemSkor);
 }
 
 function hitungSkorRelevansi(chatAwal, jawabanBot) {
@@ -260,7 +291,17 @@ function addMessage(role, text, correction, chatAwal = null) {
   }
 
   if (role === "bot" && chatAwal) {
-    wrapper.appendChild(buatDropdownSkor(chatAwal, text));
+    // Kotak Koreksi ikut dihitung, tapi hanya bagian hasil koreksinya
+    // (setelah tanda ->), bukan kutipan kalimat asli pengguna, supaya
+    // skornya tidak naik hanya karena kalimat pengguna diulang.
+    let teksDihitung = text;
+    if (correction) {
+      const bagianKoreksi = correction.includes("->")
+        ? correction.split("->").slice(1).join("->")
+        : correction;
+      teksDihitung = `${text} ${bagianKoreksi}`;
+    }
+    wrapper.appendChild(buatDropdownSkor(chatAwal, teksDihitung));
   }
 
   messages.appendChild(wrapper);
